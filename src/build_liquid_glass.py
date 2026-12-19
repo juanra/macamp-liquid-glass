@@ -7,9 +7,13 @@ Needs Pillow and resvg. The lettering is Inter (SIL Open Font License), in font/
 Glass is real PNG alpha: the desktop shows through the frames and controls. MacAmp paints lists, the visualizer and text as flat
 colours, so those sit on solid "content" panels. Parts the app stacks on a window (buttons, title bar, slider frames) are drawn
 alone on nothing, never cut out of the window: translucent glass painted twice would look dirty.
+
+MacAmp shows the 4x sheets at 1 to 4 pixels a point. Only whole points fall on whole pixels at all of those, so the edges of
+controls, the baselines and the height of the capitals are whole points.
 """
 import colorsys
 import sys
+from math import ceil
 from pathlib import Path
 
 from PIL import Image, ImageFont
@@ -19,6 +23,7 @@ from svg_sheets import FONT_FILE, Pen, Sheet, cut, pack, render
 HERE = Path(__file__).resolve().parent
 METRICS = ImageFont.truetype(str(FONT_FILE), 100)
 NONE = (0, 0, 0, 0)
+CAPS = .7273  # Inter's capitals, of its size
 
 # body: (colour, opacity at the rim, opacity added inside). key: the glass of buttons. panel: solid content.
 LIGHT = dict(name='Light', about='light, clear glass', body=('#f1f5fb', .66, .71), key=('#ffffff', .95, .62), press=('#b9c8dc', .95), shadow=.22, line=('#1b2a40', .20),
@@ -135,10 +140,12 @@ def build(c):
             self.R(x + i, y + i, w - 2 * i, h - 2 * i, max(r - i, 0), fill='none', stroke_width=sw, **kw)
 
         def text(self, s, x, y, size, fill, width=None, anchor='middle', **kw):
-            """x, y: centre of the capitals. Squeezed to width when wider."""
+            """x, y: centre of the capitals, moved to whole points. Squeezed to width when wider."""
+            caps = max(4, round(size * CAPS))
+            size, y = caps / CAPS, ceil(y + caps / 2 - .5)
             w = METRICS.getlength(s) * size / 100
             fit = min(1, width / w) if width else 1
-            self.raw(f'<g transform="translate({x} {y + size * .364}) scale({fit:.4f} 1)">')
+            self.raw(f'<g transform="translate({x} {y}) scale({fit:.4f} 1)">')
             self.T(s, 0, 0, size, fill, anchor, **kw)
             self.raw('</g>')
 
@@ -224,7 +231,7 @@ def build(c):
     # ------------------------------------------------------------ main window
     def main(p, title=True, active=True):
         p.body(275, 116)
-        p.panel(0, 0, 0, 0, d='M26 19.5H259Q265 19.5 265 25.5V48.5Q265 54.5 259 54.5H109Q104.5 54.5 104.5 59V59.5Q104.5 65 99 65H26Q20.5 65 20.5 59.5V25Q20.5 19.5 26 19.5Z')
+        p.panel(0, 0, 0, 0, d='M26 20H259Q265 20 265 26V48Q265 54 259 54H109Q104 54 104 59V60Q104 65 99 65H26Q21 65 21 60V25Q21 20 26 20Z')
         for y in (29.6, 35.4):
             p.C(73.8, y, 1, fill=ink)
         p.text('kbps', 136, 46, 7, soft)
@@ -232,25 +239,26 @@ def build(c):
         for i, ch in enumerate('OAIDV'):
             p.text(ch, 14, (29, 36.5, 43.5, 51, 58.5)[i], 7, soft)
         # the Winamp bolt (opens the Library or About; MacAmp takes clicks at 253,91 13x15). It has no sprite: part of the window
-        p.glass(250.6, 89.3, 14, 14)
+        p.glass(251, 89, 14, 14)
         p.P('M1.5 -6L-3.9 .9H-.4L-1.5 6L3.9 -.9H.4Z', fill='url(#bolt)', stroke='url(#bolt)', stroke_width=.9, stroke_linejoin='round',
-            transform='translate(257.6 96.3) scale(.82)')
+            transform='translate(258 96) scale(.82)')
 
-    def clear_top(img, h=14):
-        """The title bar is a sprite of its own: the window keeps nothing under it."""
-        img.paste(NONE, (0, 0, img.width, h * 4))
-        return img
-
-    def titled(f, name, kinds, active):
+    def title_bar(name, kinds, active):
+        """Only the lettering and the buttons: the glass under them is the window's. Cut in two, it showed the joint at 2x and 3x."""
         def g(p):
-            f(p)
             p.text(name, 137.5, 7.8, 8, title_ink(active))
             p.lights(kinds, active)
         return g
 
+    def titled(f, *bar):
+        def g(p):
+            f(p)
+            title_bar(*bar)(p)
+        return g
+
     MAIN_KEYS = ('menu', 'min', 'shade', 'close')
     base = draw(275, 116, main)
-    sheets['MAIN'] = clear_top(base.copy())
+    sheets['MAIN'] = base
 
     def transport_icons(p, col):
         p.solid('M33 93.8L27.9 97L33 100.2ZM27.9 93.8L22.8 97L27.9 100.2Z', col)
@@ -264,11 +272,11 @@ def build(c):
 
     def transport(pressed):
         def f(p):
-            p.glass(17, 89.3, 113, 14, fill='press' if pressed else 'key')
+            p.glass(17, 89, 113, 14, fill='press' if pressed else 'key')
             for x in (39, 62, 85, 108):
-                p.R(x - .2, 92.3, .4, 8, fill=c['line'][0], opacity=c['line'][1])
-            p.glass(137, 89.3, 20, 14, fill='press' if pressed else 'key')
-            p.raw('<g transform="translate(0 -.7)">')
+                p.R(x, 92, .5, 8, fill=c['line'][0], opacity=c['line'][1])
+            p.glass(137, 89, 20, 14, fill='press' if pressed else 'key')
+            p.raw('<g transform="translate(0 -1)">')
             transport_icons(p, ink)
             p.raw('</g>')
         return draw(275, 116, f)
@@ -286,15 +294,19 @@ def build(c):
         col = c['label'] if on else ink
 
         def f(p):
-            p.glass(165, 89.3, 44, 14, fill=fill)
+            p.glass(165, 89, 44, 14, fill=fill)
+            p.raw('<g transform="translate(0 -.2)">')
             p.line('M180 93.6H183.2C187 93.6 187 98.8 190.8 98.8H194M180 98.8H183.2C184.6 98.8 185.5 98.1 186.2 97.2M187.8 95.2C188.5 94.3 189.4 93.6 190.8 93.6H194', col, 1.1)
             p.solid('M193.6 91.9L195.8 93.6L193.6 95.3ZM193.6 97.1L195.8 98.8L193.6 100.5Z', col, .4)
-            p.glass(212, 89.3, 25, 14, fill=fill)
+            p.raw('</g>')
+            p.glass(212, 89, 25, 14, fill=fill)
+            p.raw('<g transform="translate(0 -.2)">')
             p.line('M219.2 95.6C219.2 94.2 220 93.4 221.4 93.4H228.4M229.8 96.8C229.8 98.2 229 99 227.6 99H220.6', col, 1.1)
             p.solid('M228 91.7L230.2 93.4L228 95.1ZM221 97.3L218.8 99L221 100.7Z', col, .4)
+            p.raw('</g>')
             for x, t in ((220, 'EQ'), (243, 'PL')):
-                p.glass(x, 58.4, 21, 10.6, fill=fill)
-                p.text(t, x + 10.5, 63.8, 7, col)
+                p.glass(x, 58, 21, 11, fill=fill)
+                p.text(t, x + 10.5, 63.5, 7, col)
         return draw(275, 116, f)
 
     s = Sheet(92, 85, NONE)
@@ -307,10 +319,10 @@ def build(c):
 
     def channels(kind):
         def f(p):
-            for word, x, w in (('mono', 226, 21), ('stereo', 251.7, 24)):
+            for word, x, w in (('mono', 226, 22), ('stereo', 252, 24)):
                 if word == kind:
-                    p.R(x - w / 2, 41.4, w, 9.6, 4.8, fill=c['sel'])
-                p.text(word, x, 46, 6.4, c['text'] if word == kind else soft)
+                    p.R(x - w / 2, 41, w, 10, 5, fill=c['sel'])
+                p.text(word, x, 46, 6.4, c['text'] if word == kind else soft, w - 4)
         return draw(275, 116, f)
 
     s = Sheet(56, 24, NONE)
@@ -337,8 +349,8 @@ def build(c):
 
     def position(p):
         p.track(1, 3, 247, 4)
-        p.knob(249, 1, 27, 7.6)
-        p.knob(279, 1, 27, 7.6, True)
+        p.knob(249, 1, 27, 8)
+        p.knob(279, 1, 27, 8, True)
     sheets['POSBAR'] = draw(307, 10, position)
 
     for name, w, dx in (('VOLUME', 68, 0), ('BALANCE', 38, 9)):
@@ -387,7 +399,7 @@ def build(c):
         p.raw('</g>')
         p.track(226.5, 6, 13.5, 3)
 
-    on, off = (draw(275, 116, titled(main, 'MacAmp', MAIN_KEYS, v)) for v in (True, False))
+    on, off = (draw(275, 116, title_bar('MacAmp', MAIN_KEYS, v)) for v in (True, False))
     s = Sheet(344, 87, NONE)
     s.put(27, 0, cut(on, 0, 0, 275, 14))
     s.put(27, 15, cut(off, 0, 0, 275, 14))
@@ -425,23 +437,23 @@ def build(c):
     def eq_keys(on, pressed):
         def f(p):
             fill = ('onp' if pressed else 'on') if on else ('press' if pressed else 'key')
-            for x, w, t in ((14.5, 24, 'On'), (41, 29, 'Auto')):
-                p.glass(x, 18.4, w, 10.8, fill=fill)
-                p.text(t, x + w / 2, 23.9, 7, c['label'] if on else ink)
-            p.glass(217.5, 18.4, 42.5, 10.8, fill='press' if pressed else 'key')
-            p.text('Presets', 238.75, 23.9, 7, ink)
+            for x, w, t in ((15, 23, 'On'), (41, 29, 'Auto')):
+                p.glass(x, 18, w, 11, fill=fill)
+                p.text(t, x + w / 2, 23.5, 7, c['label'] if on else ink)
+            p.glass(218, 18, 42, 11, fill='press' if pressed else 'key')
+            p.text('Presets', 239, 23.5, 7, ink)
         return draw(275, 116, f)
 
     s = Sheet(275, 315, NONE)
-    s.put(0, 0, clear_top(draw(275, 116, eq)))
+    s.put(0, 0, draw(275, 116, eq))
     s.put(0, 116, key('close', False))
     s.put(0, 125, key('close', True))
     for x, on_, pr in ((10, False, False), (69, True, False), (128, False, True), (187, True, True)):
         s.put(x, 119, cut(eq_keys(on_, pr), 14, 18, 58, 12))
     for y, act in ((134, True), (149, False)):
-        s.put(0, y, cut(draw(275, 116, titled(eq, 'Equalizer', ('shade', 'close'), act)), 0, 0, 275, 14))
+        s.put(0, y, cut(draw(275, 116, title_bar('Equalizer', ('shade', 'close'), act)), 0, 0, 275, 14))
     for y, pr in ((164, False), (176, True)):
-        s.put(0, y, draw(11, 11, lambda p: p.knob(1.2, 1, 9.6, 8, pr)))
+        s.put(0, y, draw(11, 11, lambda p: p.knob(1, 1, 10, 8, pr)))
         s.put(224, y, cut(eq_keys(False, pr), 217, 18, 44, 12))
     for f in range(28):
         def slot(p):
@@ -488,8 +500,8 @@ def build(c):
             return
         p.track(262, 17.8, 4, 62.4)
         for x, t in ((14, 'Add'), (43, 'Rem'), (72, 'Sel'), (101, 'Misc'), (231, 'List')):
-            p.glass(x + .2, 87, 21.6, 15.4, 6.5)
-            p.text(t, x + 11, 94.8, 7, ink, 18)
+            p.glass(x, 87, 22, 15, 6.5)
+            p.text(t, x + 11, 94.5, 7, ink, 18)
         p.panel(127, 85, 98, 25, 6)
         p.raw('<g transform="translate(0 .2)">')
         p.solid('M135.2 101.8L132.8 104L135.2 106.2ZM132.8 101.8L130.4 104L132.8 106.2ZM141 101.6L144.4 104L141 106.4ZM167.6 101.8L170 104L167.6 106.2ZM170 101.8L172.4 104L170 106.2ZM177.6 104.2L180 101.4L182.4 104.2ZM177.6 106.4H182.4', ink, .6)
@@ -553,7 +565,7 @@ def build(c):
                 grip(p)
                 return
             p.panel(8, 17, 262, 64, 3, '#000000' if kind == 'VIDEO' else None)
-            p.glass(9.4, 88, 74.2, 15.4, fill='press' if pressed else 'key')
+            p.glass(9, 88, 74, 15, fill='press' if pressed else 'key')
             if kind == 'VIDEO':
                 p.line('M14.4 97.6V99.6H16.4M14.6 99.4L17 97M18.6 91.8H20.6V93.8M20.4 92L18 94.4', ink, .9)
                 p.text('1x', 31.5, 95.8, 7, ink)
@@ -565,7 +577,7 @@ def build(c):
                 p.line('M64.4 94.2A3.4 3.4 0 1 0 65 96.6', ink, 1)
                 p.solid('M65.4 92V94.9H62.5Z', ink, .4)
             p.line('M73.8 97L76.2 94.6L78.6 97', ink, 1.1)
-            p.panel(87, 88, 168, 15.4, 6.5)
+            p.panel(87, 88, 168, 15, 6.5)
             grip(p)
         return f
 
