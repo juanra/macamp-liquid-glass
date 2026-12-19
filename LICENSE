@@ -2,10 +2,6 @@ MIT License
 
 Copyright (c) 2026 Juanra Núñez
 
-app/src/cc/nunez/couchcurfew/Adb.java and build.sh are adapted from Free My TV
-(https://github.com/simbasjungles/free-my-tv), Copyright (c) 2026 Free My TV contributors,
-also under the MIT License.
-
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
